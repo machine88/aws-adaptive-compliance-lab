@@ -112,6 +112,7 @@ class NativeTests(unittest.TestCase):
         """Write an actual encrypted synthetic snapshot instead of starting any SDK worker.
 
         Inputs:
+            self: Test case holding the reviewed synthetic scope and optional page-clock offset.
             command: Expected pinned Python/worker argv, retained only for validation.
             descriptor: Reviewed scope, public certificate and scheduled sample identifier.
             timeout_seconds: Expected native deadline from the reviewed scope.
