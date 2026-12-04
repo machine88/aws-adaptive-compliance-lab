@@ -273,6 +273,10 @@ def verify_native_run(root, decrypt_record, recipient_sha256, native_report_sha2
                 raise ValueError("Source receipt lies outside its recorded collector invocation")
             if not request["paginated"] and not first <= utc_timestamp(record["request_started_at"]) <= recorded:
                 raise ValueError("Source request clock lies outside collector invocation")
+            # Older page archives lack this boundary; never reconstruct it from receipts.
+            if "page_acquisition_started_at" in record:
+                if not request["paginated"] or not first <= utc_timestamp(record["page_acquisition_started_at"]) <= recorded:
+                    raise ValueError("Page acquisition clock lies outside collector invocation or receipt")
             key = canonical_sha256(request)
             pages, items = queries.get(key, (0, 0))
             if request["paginated"]:

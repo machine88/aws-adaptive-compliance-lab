@@ -57,7 +57,7 @@ def main(arguments=None, session_factory=boto3.Session):
             operation = request["operation"]
             client = clients[request["service"]]
             # One non-paginated SDK invocation includes its internal retries, not encryption time.
-            # Paginated requests retain page receipts only; no per-page start is inferred.
+            # Page-advance boundaries below include SDK retries and paginator processing.
             timing = {} if request["paginated"] else {"request_started_at": datetime.now(timezone.utc)}
             try:
                 # SDK pagination retains every returned page up to the explicit capture bound.
@@ -66,7 +66,15 @@ def main(arguments=None, session_factory=boto3.Session):
                 else:
                     pages = [getattr(client, operation)(**request["params"])]
                 query_pages, capped = 0, False
-                for response in pages:
+                responses = iter(pages)
+                while True:
+                    if request["paginated"]:
+                        # Start immediately before advancing; prior-page encryption is excluded.
+                        timing = {"page_acquisition_started_at": datetime.now(timezone.utc)}
+                    try:
+                        response = next(responses)
+                    except StopIteration:
+                        break
                     query_pages += 1
                     archive.write({"kind": "response", "phase": "development", "request": request, **timing, "collector_recorded_at": datetime.now(timezone.utc), "response": response})
                     check_scope(operation, response)
