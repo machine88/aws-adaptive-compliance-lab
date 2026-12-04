@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import Mock, MagicMock, patch
 
@@ -141,7 +142,7 @@ class ReaderTests(unittest.TestCase):
         """Bound snapshot pagination even when the first page is empty and has a next token.
 
         Inputs:
-            Mocked reader/bucket guards and a two-page finding iterator with max-pages=1.
+            self: Test case using mocked guards and two finding pages with max-pages=1.
         Outputs:
             None: Asserts incomplete status and that the second page remains unconsumed.
         """
@@ -164,6 +165,54 @@ class ReaderTests(unittest.TestCase):
                     if call.args[0].get("kind") == "response" and call.args[0]["request"]["paginated"]]
         self.assertEqual(len(findings), 1)
         self.assertNotIn("request_started_at", findings[0])
+        self.assertLessEqual(findings[0]["page_acquisition_started_at"], findings[0]["collector_recorded_at"])
+
+    def test_page_clocks_follow_real_sdk_pagination_and_later_failure(self):
+        """Bind each page or service error to its own acquisition interval.
+
+        Inputs:
+            self: Test case using a real offline SDK paginator, deterministic UTC clock
+                and a mocked encrypted sink; the second page succeeds or is denied.
+        Outputs:
+            None: Asserts fresh page boundaries, correct error clocks and no false completion.
+        """
+        request = next(r for r in read_plan(BUCKETS[0]) if r["operation"] == "get_findings")
+        origin = datetime(2026, 1, 1, tzinfo=timezone.utc)
+        for denied in (False, True):
+            with self.subTest(denied=denied):
+                # Stubber exercises the installed SDK's lazy NextToken handling without network.
+                sdk = boto3.Session(aws_access_key_id="testing", aws_secret_access_key="testing", region_name="us-east-2")
+                hub = sdk.client("securityhub")
+                client = Mock()
+                client.get_caller_identity.return_value = {"Account": ACCOUNT, "Arn": READER_PREFIX + "test"}
+                client.get_paginator.side_effect = hub.get_paginator
+                session = Mock()
+                session.client.return_value = client
+                archive = Mock(receipts=[])
+                with Stubber(hub) as stub:
+                    stub.add_response("get_findings", {"Findings": [], "NextToken": "more"}, request["params"])
+                    if denied:
+                        stub.add_client_error("get_findings", service_error_code="AccessDeniedException",
+                                              expected_params={**request["params"], "NextToken": "more"})
+                    else:
+                        stub.add_response("get_findings", {"Findings": []}, {**request["params"], "NextToken": "more"})
+                    with patch("scripts.collect_snapshot.datetime") as clock, \
+                         patch("scripts.collect_snapshot.EncryptedArchive", return_value=archive), \
+                         patch("scripts.collect_snapshot.read_plan", return_value=[request]), \
+                         contextlib.redirect_stdout(io.StringIO()):
+                        clock.now.side_effect = [origin + timedelta(seconds=n) for n in range(10)]
+                        result = main(["--output", "/unused", "--recipient-cert", "/unused-public.pem"], Mock(return_value=session))
+                    stub.assert_no_pending_responses()
+                records = [call.args[0] for call in archive.write.call_args_list]
+                reads = [r for r in records if r["kind"] in {"response", "instrumentation_error"}]
+                self.assertEqual(result, int(denied))
+                self.assertEqual(len(reads), 2)
+                for index, record in enumerate(reads):
+                    self.assertEqual(record["page_acquisition_started_at"], origin + timedelta(seconds=2 * index))
+                    self.assertEqual(record["collector_recorded_at"], origin + timedelta(seconds=2 * index + 1))
+                    self.assertNotIn("request_started_at", record)
+                self.assertEqual(reads[-1]["kind"], "instrumentation_error" if denied else "response")
+                self.assertEqual(records[-1]["complete"], not denied)
 
     def test_encrypted_archive_roundtrip(self):
         """Prove raw evidence is encrypted and decrypts to its original JSON.

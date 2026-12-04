@@ -132,6 +132,9 @@ class NativeTests(unittest.TestCase):
                 body = {"Policy": '{"Statement": []}'}
             observed = (datetime(2026, 1, 1, tzinfo=timezone.utc)+timedelta(seconds=getattr(self, "capture_clock", [60])[0])).isoformat()
             timing = {} if request["paginated"] else {"request_started_at": observed}
+            if request["paginated"] and hasattr(self, "page_clock_offset"):
+                timing = {"page_acquisition_started_at": (datetime.fromisoformat(observed) +
+                          timedelta(seconds=self.page_clock_offset)).isoformat()}
             archive.write({"kind": "response", "phase": "development", "request": request,
                            "collector_recorded_at": observed, **timing, "response": body})
         archive.write({"kind": "completion", "phase": "development", "complete": True, "receipts": list(archive.receipts)})
@@ -257,6 +260,29 @@ class NativeTests(unittest.TestCase):
         for key in ["sender_authenticated", "trigger_verified", "provider_delivery_verified", "source_freshness_verified", "ml_ready", "formal_trial_authorized"]:
             self.assertFalse(verified[key])
         self.assertNotIn('"response"', json.dumps(verified))
+
+    def test_native_verifier_checks_optional_page_acquisition_boundaries(self):
+        """Reject page starts outside a collector invocation while admitting ordered clocks.
+
+        Inputs:
+            self: Test case with genuine encrypted synthetic capsules and page-start offsets.
+        Outputs:
+            None: Accepts a valid page boundary and rejects starts before invocation or after receipt.
+                Existing source-verification coverage retains legacy pages without this optional field.
+        """
+        for offset in (0, -1, 1):
+            with self.subTest(offset=offset):
+                self.scope["output_root"] = str(self.parent / ("page-clock-" + str(offset)))
+                self.pin = canonical_sha256(self.scope)
+                self.page_clock_offset = offset
+                plan, result, _ = self.native_run_fixture()
+                arguments = (self.scope["output_root"], self.decrypt, self.scope["recipient_sha256"],
+                             result["native_report_receipt"], plan, self.scope)
+                if offset == 0:
+                    self.assertEqual(len(verify_native_run(*arguments)["verified_snapshots"]), 2)
+                else:
+                    with self.assertRaisesRegex(ValueError, "Page acquisition clock"):
+                        verify_native_run(*arguments)
 
     def test_native_journal_wrong_pin_missing_completion_and_source_tampering_fail(self):
         """Refuse a substituted final receipt, changed source ciphertext and absent final report.
