@@ -69,3 +69,7 @@
 ## Test scope
 
 - Add tests only for meaningful safety, evidence-integrity, integration or regression behavior. Reuse existing coverage and extend focused cases where possible. Do not add tests merely to mirror implementation, check trivial display output or increase test counts.
+
+## Homework iteration preference
+
+- For each new homework, complete a substantive, relevant code improvement and its necessary validation before finalizing the papers. Repeated tests, document edits and cosmetic code changes alone do not count as implementation progress. Report the actual code advance and its verified results in the assignment while preserving live-experiment and deployment approval gates.
