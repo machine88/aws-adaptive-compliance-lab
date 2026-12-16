@@ -248,7 +248,7 @@ class NativeTests(unittest.TestCase):
         """Verify the full encrypted journal and each source against independent fixture pins.
 
         Inputs:
-            Exact synthetic plan/scope/final-receipt bindings and a genuine encrypted capsule.
+            self: Test case holding exact synthetic plan/scope/final-receipt bindings and an encrypted capsule.
         Outputs:
             None: Asserts two source verifications and false scientific/ML/authentication gates.
         """
@@ -258,6 +258,11 @@ class NativeTests(unittest.TestCase):
         self.assertEqual(len(verified["verified_snapshots"]), 2)
         self.assertTrue(verified["sampling_audit"]["acquisition_schedule_met"])
         self.assertEqual(verified["failed_samples"], [])
+        for snapshot in verified["verified_snapshots"]:
+            panel = snapshot["native_reconciliation"]
+            self.assertIsNone(panel["fused_prediction"])
+            self.assertFalse(panel["paired_monitoring_validated"])
+            self.assertTrue(all(control["agreement"] == "incomplete_source_evidence" for control in panel["controls"]))
         for key in ["sender_authenticated", "trigger_verified", "provider_delivery_verified", "source_freshness_verified", "ml_ready", "formal_trial_authorized"]:
             self.assertFalse(verified[key])
         self.assertNotIn('"response"', json.dumps(verified))
