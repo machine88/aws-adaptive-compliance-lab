@@ -9,6 +9,7 @@ from research.archive_ingestion import read_archive_records, verify_archive
 from research.aws_reader import ACCOUNT, REGION, read_plan
 from research.catalog import canonical_sha256
 from research.prospective_runner import validate_runner_plan
+from research.native_reconciliation import reconcile_native_evidence
 from research.sampling import audit_sampling
 from research.timing import require_sha256, utc_timestamp
 
@@ -204,7 +205,8 @@ def verify_native_run(root, decrypt_record, recipient_sha256, native_report_sha2
         plan: Independently reviewed exact development runner plan, not loaded from the run itself.
         scope: Independently reviewed native scope, not trusted solely because the journal repeats it.
     Outputs:
-        dict: Hash-bound timing/normalized-source summaries with false research/ML/authentication gates.
+        dict: Hash-bound timing, normalized-source and per-control reconciliation summaries
+            with false research/ML/authentication gates.
             Reads private encrypted files and decrypts in memory; no writes, AWS calls or labels.
             Missing/fatal/partial completion, altered pins/events/clocks or source mismatches fail.
     """
@@ -292,7 +294,8 @@ def verify_native_run(root, decrypt_record, recipient_sha256, native_report_sha2
         clock_audit = audit_native_clocks(normalized["source_statuses"], plan["sampling"]["trigger_at"],
                                           report["sampling_audit"]["cutoff_at"])
         verified_sources.append({"sample_id": receipt["sample_id"], "archive_sha256": verified["archive_sha256"],
-                                 "normalized": normalized, "source_clock_audit": clock_audit})
+                                 "normalized": normalized, "source_clock_audit": clock_audit,
+                                 "native_reconciliation": reconcile_native_evidence(clock_audit)})
     return {"version": "development-native-verification-v0.1", "phase": "development",
             "plan_sha256": plan_hash, "scope_sha256": scope_hash, "native_report_sha256": native_report_sha256,
             "sampling_audit": report["sampling_audit"], "verified_snapshots": verified_sources,
