@@ -258,6 +258,7 @@ class NativeTests(unittest.TestCase):
         self.assertEqual(len(verified["verified_snapshots"]), 2)
         self.assertTrue(verified["sampling_audit"]["acquisition_schedule_met"])
         self.assertEqual(verified["failed_samples"], [])
+        self.assertEqual(verified["native_sequence"]["counts"], {"planned_slots": 2, "verified_snapshots": 2, "collector_failed": 0, "sample_skipped": 0})
         for snapshot in verified["verified_snapshots"]:
             panel = snapshot["native_reconciliation"]
             self.assertIsNone(panel["fused_prediction"])
@@ -333,7 +334,7 @@ class NativeTests(unittest.TestCase):
         """Verify closed error runs while retaining failures and withholding invalid sources.
 
         Inputs:
-            Synthetic timeout for the middle sample and one successful encrypted anchor.
+            self: Test case with a synthetic middle-sample timeout and successful encrypted anchor.
         Outputs:
             None: Asserts a failed sampling audit, one verified source and no readiness promotion.
         """
@@ -354,6 +355,8 @@ class NativeTests(unittest.TestCase):
         verified = verify_native_run(self.scope["output_root"], self.decrypt, self.scope["recipient_sha256"],
                                      result["native_report_receipt"], plan, self.scope)
         self.assertEqual(verified["failed_samples"], ["middle"])
+        self.assertEqual(verified["native_sequence"]["slots"][1]["outcome"], "collector_failed")
+        self.assertIsNone(verified["native_sequence"]["slots"][1]["controls"])
         self.assertEqual(len(verified["verified_snapshots"]), 1)
         self.assertFalse(verified["sampling_audit"]["acquisition_schedule_met"])
         self.assertFalse(verified["ml_ready"])
